@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Decentralized Image & Text Storage</title>
+  <style>
+    :root {
+      --bg: #0b1020;
+      --fg: #e8eefc;
+      --muted: #9fb0d8;
+      --card: #121833;
+      --accent: #6aa1ff;
+      --accent-2: #4dd4b0;
+      --border: #27335a;
+      --danger: #ff6b6b;
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; }
+    body {
+      margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif; color: var(--fg); background: linear-gradient(120deg, #0b1020, #0e1327 50%, #0b1020);
+    }
+    .container { max-width: 1100px; margin: 0 auto; padding: 24px; }
+    h1 { font-size: 28px; margin: 4px 0 16px; letter-spacing: 0.4px; }
+    h2 { font-size: 18px; color: var(--muted); margin: 0 0 8px; font-weight: 600; }
+    .grid { display: grid; gap: 16px; grid-template-columns: repeat(12, 1fr); align-items: start; }
+    .col-6 { grid-column: span 6; }
+    .col-12 { grid-column: span 12; }
+    @media (max-width: 900px) { .col-6 { grid-column: span 12; } }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 16px; box-shadow: 0 10px 30px rgba(0,0,0,0.25); }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+    .stack { display: grid; gap: 10px; }
+    .muted { color: var(--muted); font-size: 14px; }
+    button {
+      background: linear-gradient(45deg, var(--accent), var(--accent-2));
+      color: #07122b; border: none; padding: 8px 12px; border-radius: 10px; font-weight: 700; cursor: pointer; transition: transform .12s ease, filter .2s ease; outline: none; font-size: 13px;
+    }
+    button:hover { transform: translateY(-1px); filter: brightness(1.05); }
+    button:disabled { opacity: .6; cursor: not-allowed; }
+    input[type="file"], textarea {
+      width: 100%; background: #0c1430; color: var(--fg); border: 1px solid var(--border); border-radius: 12px; padding: 10px; outline: none;
+    }
+    textarea::placeholder { color: #5f6f9c; }
+    #walletAddress { margin-top: 8px; font-weight: 700; color: #77e48e; word-break: break-all; }
+    #imageDisplay, .stored-image {
+      width: 100%; max-width: 440px; display: block; border: 1px solid var(--border); border-radius: 14px; padding: 4px; background: #0c1430; margin-top: 8px;
+    }
+    .stored-text {
+      margin-top: 8px; padding: 10px; border: 1px solid var(--border); border-radius: 12px; background: #0c1430; max-width: 640px; white-space: pre-wrap; color: var(--fg);
+    }
+    .items-grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+    .chip { display: inline-flex; align-items: center; gap: 6px; background: #0c1430; border: 1px solid var(--border); color: var(--muted); padding: 6px 10px; border-radius: 999px; font-size: 12px; }
+    .notice { font-size: 12px; color: #b8c6f0; background: #0c1430; border: 1px dashed var(--border); padding: 8px 10px; border-radius: 10px; }
+    .error { color: #fff; background: #2a0f16; border: 1px solid #6b1b2a; padding: 10px; border-radius: 10px; }
+    .divider { height: 1px; background: var(--border); margin: 14px 0; opacity: .7; }
+  </style>
+  <script src="https://cdn.jsdelivr.net/npm/web3@1.10.4/dist/web3.min.js"></script>
+</head>
+<body>
+  <div class="container">
+    <h1>Decentralized Image & Text Storage</h1>
+
+    <div class="grid">
+      <div class="card col-6">
+        <h2>1) Connect MetaMask</h2>
+        <div class="row">
+          <button id="connectWallet">Connect Wallet</button>
+          <span class="chip" id="networkChip">Not connected</span>
+        </div>
+        <div id="walletAddress" class="muted"></div>
+        <div class="divider"></div>
+        <div class="notice">
+          <strong>Security tip:</strong> Never put real API secrets here in production. Use JWT or backend proxy.
+        </div>
+      </div>
+
+      <div class="card col-6">
+        <h2>2) Latest Uploaded Image</h2>
+        <img id="imageDisplay" alt="Uploaded image will appear here" style="display:none" />
+      </div>
+
+      <div class="card col-6">
+        <h2>Upload Image</h2>
+        <div class="stack">
+          <input type="file" id="fileInput" accept="image/*" />
+          <button id="uploadButton">Upload Image</button>
+          <div id="imgError" class="error" style="display:none"></div>
+        </div>
+      </div>
+
+      <div class="card col-6">
+        <h2>Store Text Message</h2>
+        <div class="stack">
+          <textarea id="textInput" rows="4" placeholder="Enter your message here..."></textarea>
+          <button id="uploadTextButton">Upload Text</button>
+          <div id="textError" class="error" style="display:none"></div>
+        </div>
+      </div>
+
+      <div class="card col-12">
+        <div class="row" style="justify-content: space-between; align-items: end;">
+          <h2>Stored Images & Text</h2>
+          <button id="viewImagesButton">View Stored Items</button>
+        </div>
+        <div id="storedImages" class="items-grid" style="min-height: 40px;"></div>
+      </div>
+    </div>
+  </div>
+
+<script>
+// ========================= CONFIG =========================
+const contractAddress = "0x1322c06d436654f34cf0d2d1b793cfcd8119759a";
+const contractABI = [
+  { "inputs": [{"internalType":"string","name":"_cid","type":"string"}], "name":"uploadImage", "outputs": [], "stateMutability":"nonpayable", "type":"function" },
+  { "inputs": [{"internalType":"uint256","name":"_id","type":"uint256"}], "name":"getImage", "outputs": [{"internalType":"string","name":"","type":"string"}], "stateMutability":"view", "type":"function" },
+  { "inputs": [], "name":"imageCount", "outputs": [{"internalType":"uint256","name":"","type":"uint256"}], "stateMutability":"view", "type":"function" }
+];
+
+// ⚠️ Demo only — never expose secrets in production
+const PINATA_API_KEY = "30d2d7cfbf6204b6ee0f";
+const PINATA_SECRET  = "699aef360df3d641ee180234b659f18b72c08e05fb1984ce1137bce12c30d20c";
+
+// ========================= STATE =========================
+let web3;
+let userAccount;
+let contract;
+
+const el = (id) => document.getElementById(id);
+function setStatus(msg) { el('networkChip').textContent = msg; }
+function showError(id, msg) { const box = el(id); box.textContent = msg; box.style.display = 'block'; setTimeout(()=>{ box.style.display='none'; }, 6000); }
+
+function ensureConnected() {
+  if (!web3 || !userAccount) throw new Error('Please connect wallet first.');
+  if (!contract) throw new Error('Contract not initialized.');
+}
+
+async function initContract() { contract = new web3.eth.Contract(contractABI, contractAddress); }
+async function detectNetwork() { try { const chainId = await window.ethereum.request({ method: 'eth_chainId' }); setStatus(`Chain: ${chainId}`); } catch { setStatus('Unknown network'); } }
+
+// ========================= METAMASK =========================
+async function connectWallet() {
+  if (!window.ethereum) { alert('Please install MetaMask!'); return; }
+  try {
+    const accounts = await window.ethereum.request({ method: 'eth_requestAccounts' });
+    userAccount = accounts[0];
+    web3 = new Web3(window.ethereum);
+    await initContract();
+    el('walletAddress').textContent = `Connected: ${userAccount}`;
+    await detectNetwork();
+  } catch (err) {
+    showError('imgError', 'Wallet connection failed.');
+  }
+}
+if (window.ethereum) {
+  window.ethereum.on?.('accountsChanged', (accs) => {
+    userAccount = accs?.[0];
+    el('walletAddress').textContent = userAccount ? `Connected: ${userAccount}` : '';
+  });
+  window.ethereum.on?.('chainChanged', () => { detectNetwork(); });
+}
+
+// ========================= PINATA =========================
+async function uploadFileToIPFS(file) {
+  const formData = new FormData();
+  formData.append('file', file);
+  const res = await fetch('https://api.pinata.cloud/pinning/pinFileToIPFS', {
+    method: 'POST',
+    headers: { 'pinata_api_key': PINATA_API_KEY, 'pinata_secret_api_key': PINATA_SECRET },
+    body: formData
+  });
+  const data = await res.json();
+  if (!res.ok || !data?.IpfsHash) throw new Error(data?.error || 'IPFS upload failed');
+  return data.IpfsHash;
+}
+async function uploadTextToIPFS(text) {
+  const body = JSON.stringify({ message: text });
+  const res = await fetch('https://api.pinata.cloud/pinning/pinJSONToIPFS', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'pinata_api_key': PINATA_API_KEY, 'pinata_secret_api_key': PINATA_SECRET },
+    body
+  });
+  const data = await res.json();
+  if (!res.ok || !data?.IpfsHash) throw new Error(data?.error || 'IPFS upload failed');
+  return data.IpfsHash;
+}
+
+// ========================= CONTRACT =========================
+async function storeCID(cid) {
+  ensureConnected();
+  return contract.methods.uploadImage(cid).send({ from: userAccount });
+}
+
+// ========================= UI HANDLERS =========================
+async function handleImageUpload() {
+  const input = el('fileInput');
+  if (!input.files || input.files.length === 0) { alert('Please select an image file'); return; }
+  try {
+    await connectIfNeeded();
+    const file = input.files[0];
+    const cid = await uploadFileToIPFS(file);
+    await storeCID(cid);
+    const img = el('imageDisplay');
+    img.src = `https://gateway.pinata.cloud/ipfs/${cid}`;
+    img.style.display = 'block';
+    alert('Image stored successfully!');
+    input.value = '';
+  } catch (err) { showError('imgError', err.message); }
+}
+
+async function handleTextUpload() {
+  const text = el('textInput').value.trim();
+  if (!text) { alert('Enter text first'); return; }
+  try {
+    await connectIfNeeded();
+    const cid = await uploadTextToIPFS(text);
+    await storeCID(cid);
+    alert('Text stored successfully!');
+    el('textInput').value = '';
+  } catch (err) { showError('textError', err.message); }
+}
+
+async function handleViewItems() {
+  try {
+    await connectIfNeeded();
+    const stored = el('storedImages');
+    stored.innerHTML = '<div class="muted">Loading…</div>';
+
+    const count = await contract.methods.imageCount().call();
+    const nodes = [];
+
+    for (let i = 0; i < Number(count); i++) {
+      const cid = await contract.methods.getImage(i).call();
+      const url = `https://gateway.pinata.cloud/ipfs/${cid}`;
+      try {
+        const res = await fetch(url, { method: 'GET' });
+        const ct = (res.headers.get('content-type') || '').toLowerCase();
+        if (ct.includes('application/json') || ct.includes('text/plain')) {
+          let json = null;
+          try { json = await res.clone().json(); } catch {}
+          const message = json?.message ?? '[text item]';
+          nodes.push(`
+            <div class="stored-text">
+              ${escapeHtml(message)}
+              <div class="row" style="margin-top:8px; gap:8px;">
+                <button onclick="shareText('${escapeHtml(message)}')">Share</button>
+                <button onclick="deleteItem(${i})" style="background:var(--danger);color:white;">Delete</button>
+              </div>
+            </div>
+          `);
+        } else {
+          nodes.push(`
+            <div class="card" style="padding:10px; text-align:center;">
+              <img class="stored-image" src="${url}" alt="Stored image ${i}" />
+              <div class="row" style="margin-top:8px; justify-content:center; gap:8px;">
+                <button onclick="saveFile('${url}','image_${i}.png')">Save</button>
+                <button onclick="shareItem('${url}')">Share</button>
+                <button onclick="deleteItem(${i})" style="background:var(--danger);color:white;">Delete</button>
+              </div>
+            </div>
+          `);
+        }
+      } catch {}
+    }
+    stored.innerHTML = nodes.length ? nodes.join('') : '<div class="muted">No items found.</div>';
+  } catch (err) { alert(err.message); }
+}
+
+function escapeHtml(s) { return s.replace(/[&<>"]+/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+async function connectIfNeeded() { if (!web3 || !userAccount) { await connectWallet(); } }
+
+// ========================= EXTRA FEATURES =========================
+function deleteItem(id) {
+  const item = document.querySelectorAll("#storedImages > *")[id];
+  if (item) item.remove();
+}
+function saveFile(url, filename) {
+  const a = document.createElement("a");
+  a.href = url; a.download = filename;
+  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+}
+async function shareItem(url) {
+  if (navigator.share) { try { await navigator.share({ title: "Check this image", url }); } catch {} }
+  else { alert("Sharing not supported on this device."); }
+}
+async function shareText(text) {
+  if (navigator.share) { try { await navigator.share({ title: "Shared Text", text }); } catch {} }
+  else { navigator.clipboard.writeText(text); alert("Text copied to clipboard."); }
+}
+
+// ========================= EVENTS =========================
+document.addEventListener('DOMContentLoaded', () => {
+  el('connectWallet').addEventListener('click', connectWallet);
+  el('uploadButton').addEventListener('click', handleImageUpload);
+  el('uploadTextButton').addEventListener('click', handleTextUpload);
+  el('viewImagesButton').addEventListener('click', handleViewItems);
+});
+</script>
+</body>
+</html>
